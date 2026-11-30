@@ -880,9 +880,9 @@ Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_pt
   else // if (pool_id_or_0 != 0): Found in a SHM pool.
   {
     // Operate on bit-field for clarity and probably speed (see class doc header for discussion).
-    m_rep.m_offset_ptr_rep.m_selector_offset_else_raw = rep_t(1);
-    m_rep.m_offset_ptr_rep.m_pool_id = pool_id_or_0;
-    m_rep.m_offset_ptr_rep.m_pool_offset = pool_offset;
+    m_rep.m_offset_ptr_rep = { .m_pool_offset = pool_offset,
+                               .m_pool_id = pool_id_or_0,
+                               .m_selector_offset_else_raw = rep_t(1) };
   }
 } // Shm_pool_offset_ptr_data::Shm_pool_offset_ptr_data(const void* p)
 
