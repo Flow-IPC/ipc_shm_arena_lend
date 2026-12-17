@@ -1004,7 +1004,7 @@ Test_shm_session_server::Test_ipc_arena::create(
 {
   auto raw_arena = new Test_ipc_arena{logger, memory_manager, std::move(pool_name_base)};
   raw_arena->start();
-  /* Ipc_arena teardown must go through (protected) destroy(), not `delete` (see its doc header);
+  /* Ipc_arena teardown must go through (non-public) destroy(), not `delete` (see its doc header);
    * production Ipc_arena::create() sets up the same disposer. */
   return shared_ptr<Test_ipc_arena>(raw_arena,
                                     [](auto* arena) { arena->destroy(); });
@@ -1014,10 +1014,10 @@ Test_shm_session_server::Test_ipc_arena::Test_ipc_arena(
   flow::log::Logger* logger,
   const shared_ptr<Memory_manager>& memory_manager,
   Shared_name&& pool_name_base) :
-  Ipc_arena(logger,
-            memory_manager,
-            std::move(pool_name_base),
-            util::shared_resource_permissions(util::Permissions_level::S_GROUP_ACCESS))
+  Ipc_arena_privileged(logger,
+                       memory_manager,
+                       std::move(pool_name_base),
+                       util::shared_resource_permissions(util::Permissions_level::S_GROUP_ACCESS))
 {
 }
 

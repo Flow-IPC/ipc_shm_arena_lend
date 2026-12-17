@@ -134,7 +134,7 @@ public:
    *     just ahead of the pool's start.
    *
    * Now, which is better?  The answer is subjective, but we can make a pretty good case for the 2nd one.
-   * Firstly refer to the explanation in `get()` doc header for why `Repository_type::to_address()`, and therefore
+   * Firstly refer to the explanation in `get()` doc header for why `Repository::to_address()`, and therefore
    * `get()`, would ever return an out-of-pool vaddr (spoiler alert: something like a `vector<uint8_t>::end()`
    * iterator -- as an example -- may well be used for comparison -- not dereferencing! -- in a legit algorithm,
    * and such a buffer might happen to reside at the tail of a pool).  The question is, could that legitimately
@@ -389,8 +389,8 @@ private:
  *   - A pointer may be null (not-a-pointer).  Otherwise:
  *   - Each pointer is conceptually composed of 2 data: pool ID (that specifies a particular pool in a global
  *     table; such a pool has a base vaddr valid in this process); and a pool offset (within that
- *     pool, off the aforementioned base vaddr, in bytes).  The global table is `Repository_type` template
- *     parameter and contains:
+ *     pool, off the aforementioned base vaddr, in bytes).  The global table is #Repository (template
+ *     parameter) and contains:
  *       - `static void* to_address(pool_id_t pool_id, pool_offset_t pool_offset)`: Get vaddr from the 2 pointer data
  *         (a/k/a *handle*).  If `pool_id` is not a known pool, undefined behavior (UB).  (We do not assume
  *         it will return null, and your impl may be a bit faster if it skips the check and lets the UB freak flag fly.)
@@ -413,12 +413,12 @@ private:
  *       side (when interpreting a data structure created by another process and transmitted to -- borrowed
  *       by -- this one).  (As of this writing `Borrower_shm_pool_collection_repository` is this way in particular.)
  *     - We call this (in this context) a *raw pointer*; whereas otherwise it is an *offset pointer*.
- *       - (Note that `boost::offset_ptr`, while serving a similar role to our offset pointer, is not the same
+ *       - (Note that `bipc::offset_ptr`, while serving a similar role to our offset pointer, is not the same
  *         thing; by using the offset-versus-`this` technique it can represent both in-SHM and raw pointers
  *         without any dichotomy as to its internal representation.  This is great, but it doesn't work
  *         for our case: We have more than 1 SHM pool, and if pointer in pool 1 needs to point into pool 2,
  *         and pool 1 and pool 2 base vaddrs are not equidistant to each other in process 1 versus process 2,
- *         then the `boost::offset_ptr` fails.)
+ *         then the `bipc::offset_ptr` fails.)
  *   - In all cases its `sizeof` must be as small as possible; in fact our explicit goal is to have it equal
  *     `sizeof(void*)` (it obviously cannot be even smaller).  Then `*this`es can be copied around as quickly
  *     as regular `T*` pointers.  (Consider, e.g, a complex STL-compliant container of containers of....)
@@ -455,7 +455,7 @@ private:
  *     - Now we have 63 bits to store the pool ID and pool offset.  We can make various decisions here about
  *       how to split up that real estate; see Shm_pool_offset_ptr_data_base for the decisions made.
  *       - However: The pool ID must never be zero.  (Offset certainly can.)  This is a reserved value which
- *         `Repository_type::from_address()` can efficiently use to indicate not-found-in-any-SHM-pool condition.
+ *         `Repository::from_address()` can efficiently use to indicate not-found-in-any-SHM-pool condition.
  *
  * ### Bit fields and type-punning versus shift/AND/OR/NOT ###
  * In the functions of this class we need to access individual bits and/or bit sequences (interpreted as numbers
@@ -502,19 +502,19 @@ private:
  *       bit-arithmetic approach (shift, AND, OR, NOT).  I.e., benchmark it.
  * @todo Examine portability details of bit-field approach in Shm_pool_offset_ptr impl.
  *
- * @tparam Repository_type
+ * @tparam Repository_t
  *         The shared memory pool repository type that can turn an offset-pointer *handle* (as represented by
  *         pool ID + pool offset pair) into the vaddr per the present shm::arena_lend-compliant process (a `void*`);
  *         and vice versa.  It shall have the 2 `static` APIs shown above, `to_address()` and `from_address()`.
  *         See details above regarding their expected behaviors.
  * @tparam CAN_STORE_RAW_PTR
  *         Whether a `*this` is allowed to represent a vaddr that is neither null nor belonging to any SHM-pool
- *         registered in the global `Repository_type` at the time of construction of a `*this` from a `void*`.
+ *         registered in the global `Repository_t` at the time of construction of a `*this` from a `void*`.
  *         If `true` in that event, then a raw pointer shall be stored; if `false`, then null is stored (but
  *         unless user code checks for this rather odd possibility, in practice subsequent undefined behavior
  *         is likely).
  */
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 class Shm_pool_offset_ptr_data :
   public Shm_pool_offset_ptr_data_base
 {
@@ -524,10 +524,10 @@ public:
   /// Our base type.
   using Base = Shm_pool_offset_ptr_data_base;
 
-  /// Short-hand for template parameter `Repository_type`; may be useful for generic programming.
-  using Repository = Repository_type;
+  /// Alias for template parameter `Repository_t`; may be useful for generic programming.
+  using Repository = Repository_t;
 
-  /// Short-hand for template parameter `CAN_STORE_RAW_PTR`; may be useful for generic programming.
+  /// Alias constant for template parameter `CAN_STORE_RAW_PTR`; may be useful for generic programming.
   static constexpr bool S_CAN_STORE_RAW_PTR = CAN_STORE_RAW_PTR;
 
   // Constructors/destructor.
@@ -569,7 +569,7 @@ public:
    * @param src
    *        Source object.
    */
-  Shm_pool_offset_ptr_data(const Shm_pool_offset_ptr_data<Repository_type, !S_CAN_STORE_RAW_PTR>& src);
+  Shm_pool_offset_ptr_data(const Shm_pool_offset_ptr_data<Repository, !S_CAN_STORE_RAW_PTR>& src);
 
   // Methods.
 
@@ -633,7 +633,7 @@ public:
    * formally undefined behavior; but see below).
    *
    * ### Corner case ###
-   * The caveat, "assuming `*this` stores a valid pointer," refers to the the following case (which implies
+   * The caveat, "assuming `*this` stores a valid pointer," refers to the following case (which implies
    * `*this` is already in bug-somewhere territory): If
    *   - `*this` refers to an offset, rather than raw, pointer (always the case if `S_CAN_STORE_RAW_PTR == false`), and
    *   - somehow `*this` refers to a pool never/no longer in #Repository, and
@@ -654,7 +654,7 @@ public:
    * better perf profile in practice.  The purpose is to provide a faster implemention of `==` and `!=` for
    * Shm_pool_offset_ptr.  (Flip the result of equals() to get `!=`.)
    *
-   * Formal contract is as noted above; and the exceptions were we might not return `.get() == other.get()` are
+   * Formal contract is as noted above; and the exceptions where we might not return `.get() == other.get()` are
    * as follows.  Assume `*this` is P1, `other` is P2.
    *   - If P1 and P2 are non-null (`.to_bool() == true`) and non-raw (`.is_raw() == false`; always the case
    *     if #S_CAN_STORE_RAW_PTR is `false`); *and*
@@ -780,12 +780,12 @@ private:
   // Friends.
 
   /// Friend of this class (cross-`CAN_STORE_RAW_PTR` copy ctor needs access to `m_rep`).
-  friend class Shm_pool_offset_ptr_data<Repository_type, !S_CAN_STORE_RAW_PTR>;
+  friend class Shm_pool_offset_ptr_data<Repository, !S_CAN_STORE_RAW_PTR>;
 
   /// Friend of this class.
-  template<typename Repository_type2, bool CAN_STORE_RAW_PTR2>
+  template<typename Repository_t2, bool CAN_STORE_RAW_PTR2>
   friend std::ostream& operator<<(std::ostream& os,
-                                  Shm_pool_offset_ptr_data<Repository_type2, CAN_STORE_RAW_PTR2> val);
+                                  Shm_pool_offset_ptr_data<Repository_t2, CAN_STORE_RAW_PTR2> val);
 
   /**
    * The raw bits.  See our class doc header and #Base internals.  The preferred method of interpreting it is:
@@ -818,15 +818,15 @@ constexpr size_t Shm_pool_offset_ptr_data_base::max_pool_size() // Static.
   return (size_t(1) << N_OFFSET_MAGNITUDE_BITS) - SLACK_SZ;
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data() :
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data() :
   m_rep{ .m_rep = 0 }
 {
   // Not-a-pointer: All bits are zero.  (See class doc header for explanation.)
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data(const void* p)
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data(const void* p)
 {
   // m_rep is uninitialized garbage.
 
@@ -886,13 +886,13 @@ Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_pt
   }
 } // Shm_pool_offset_ptr_data::Shm_pool_offset_ptr_data(const void* p)
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data
   (const Shm_pool_offset_ptr_data&) = default;
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data
-  (const Shm_pool_offset_ptr_data<Repository_type, !S_CAN_STORE_RAW_PTR>& src)
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::Shm_pool_offset_ptr_data
+  (const Shm_pool_offset_ptr_data<Repository_t, !S_CAN_STORE_RAW_PTR>& src)
 {
   /* The bit encoding for null (all zeros) and offset pointers (MSB=1, pool_id, pool_offset) is identical
    * regardless of CAN_STORE_RAW_PTR.  So we can copy the bits directly for those cases, avoiding the double
@@ -937,13 +937,13 @@ Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::Shm_pool_offset_pt
   }
 } // Shm_pool_offset_ptr_data::Shm_pool_offset_ptr_data(cross-type copy ctor)
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>&
-  Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::operator=(const Shm_pool_offset_ptr_data&)
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>&
+  Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::operator=(const Shm_pool_offset_ptr_data&)
     = default;
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-void* Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::get_as_raw(Representation rep) // Static.
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+void* Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::get_as_raw(Representation rep) // Static.
 {
   // See the void* ctor and/or the class doc header; it should explain the following pretty well.  Keeping cmnts light.
 
@@ -964,8 +964,8 @@ void* Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::get_as_raw(R
   return reinterpret_cast<void*>(rep.m_rep);
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-void* Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::get_if_not_null(Representation rep) // Static.
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+void* Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::get_if_not_null(Representation rep) // Static.
 {
   /* See the void* ctor and/or the class doc header; it should explain the following pretty well.  Keeping cmnts light.
    *
@@ -992,15 +992,15 @@ void* Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::get_if_not_n
   return Repository::to_address(rep.m_offset_ptr_rep.m_pool_id, rep.m_offset_ptr_rep.m_pool_offset);
 } // Shm_pool_offset_ptr_data::get_if_not_null()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-void* Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::get() const
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+void* Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::get() const
 {
   // We suspect null is common enough to where checking it before any bit/bit-sequence access = overall optimization.
   return (m_rep.m_rep == rep_t(0)) ? static_cast<void*>(nullptr) : get_if_not_null(m_rep);
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::is_raw() const
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+bool Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::is_raw() const
 {
   if constexpr(S_CAN_STORE_RAW_PTR)
   {
@@ -1014,14 +1014,14 @@ bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::is_raw() cons
   }
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::to_bool() const
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+bool Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::to_bool() const
 {
   return m_rep.m_rep != rep_t(0);
 }
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::equals(Shm_pool_offset_ptr_data other) const
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+bool Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::equals(Shm_pool_offset_ptr_data other) const
 {
   constexpr bool NO_RAW = !S_CAN_STORE_RAW_PTR;
   constexpr bool RESULT_EQ = true; // Harder to have a brain-glitch this way, we've found.
@@ -1183,15 +1183,15 @@ bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::equals(Shm_po
   } // else if constexpr(CAN_STORE_RAW_PTR)
 } // Shm_pool_offset_ptr_data::equals()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::less_than(Shm_pool_offset_ptr_data other) const
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+bool Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::less_than(Shm_pool_offset_ptr_data other) const
 {
   constexpr bool RESULT_LT = true; // Harder to have a brain-glitch this way, we've found.
   constexpr bool RESULT_GE = false;
 
   /* We could just `return get() < other.get()`, and we only do not, because we want
-   * higher perf than that.  However, as we reflected in doc header, our gold
-   * standard for correctness is indeed `get() == other.get()`, *but* we are allowed to make exceptions when
+   * higher perf than that.  However, as we reflected in our doc header (and/or equals() doc header), our gold
+   * standard for correctness is indeed `get() < other.get()`, *but* we are allowed to make exceptions when
    * doing so (1) would lead to higher performance and (2) is defensible in practical terms.
    * So we'll do that kind of reasoning below.  However: it turns out that, unlike in equals(), we are able
    * to avoid any exceptions for the sake of perf here.
@@ -1297,9 +1297,9 @@ bool Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::less_than(Shm
            ? RESULT_LT : RESULT_GE;
 } // Shm_pool_offset_ptr_data::less_than()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 bool
-  Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::greater_than(Shm_pool_offset_ptr_data other) const
+  Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::greater_than(Shm_pool_offset_ptr_data other) const
 {
   constexpr bool RESULT_GT = true; // Harder to have a brain-glitch this way, we've found.
   constexpr bool RESULT_LE = false;
@@ -1369,9 +1369,9 @@ bool
            ? RESULT_GT : RESULT_LE;
 } // Shm_pool_offset_ptr_data::greater_than()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 Shm_pool_offset_ptr_data_base::diff_t
-  Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::distance_from(Shm_pool_offset_ptr_data other) const
+  Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::distance_from(Shm_pool_offset_ptr_data other) const
 {
   static_assert(std::is_signed_v<diff_t>, "If diff_t is unsigned, we cannot properly subtract pointers.");
 
@@ -1474,8 +1474,8 @@ Shm_pool_offset_ptr_data_base::diff_t
                                                other_rep.m_offset_ptr_rep.m_pool_offset)));
 } // Shm_pool_offset_ptr_data::distance_from()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
-void Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::increment(diff_t bytes) noexcept
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
+void Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::increment(diff_t bytes) noexcept
 {
   static_assert(std::is_signed_v<diff_t>, "If diff_t is unsigned, we cannot really decrement pointers.");
 
@@ -1546,11 +1546,11 @@ void Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::increment(dif
    * - It might be entirely Kosher; so yay then. */
 } // Shm_pool_offset_ptr_data::increment()
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 std::ostream& operator<<(std::ostream& os,
-                         Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR> val)
+                         Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR> val)
 {
-  using rep_t = typename Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR>::rep_t;
+  using rep_t = typename Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR>::rep_t;
   using boost::io::ios_all_saver;
 
   if (val.m_rep.m_rep == rep_t(0))

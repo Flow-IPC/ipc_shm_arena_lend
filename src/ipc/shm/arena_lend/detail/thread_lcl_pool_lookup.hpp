@@ -248,6 +248,11 @@ public:
  * means another central update happened before this thread got to consuming the preceding one's map.  `lookup()`
  * module would free it once *current* map is itself replaced later.
  *
+ * @note A reminder: Shm_pool_offset_ptr::get() doc header, for convenience, summarizes perf characteristics of
+ *       the forward-lookup.  Upon executing the above to-do w/r/t Thread_local_pool_lookup_fwd please update
+ *       that doc header with the improved perf info.  Similarly: Thread_local_pool_lookup_rev <=>
+ *       Shm_pool_offset_ptr::pointer_to() et al.
+ *
  * ### Stats -- If #S_LOOKUP_CAN_FAIL is `true` only ###
  * The object at `static` Pool_lookup_global_stats<Shm_arena, true>::stats() -- a global, per-`decltype(*this)`
  * arena_lend::stat::Owner_pool_lookup_global_stats -- contains some interesting stats as updated by every `*this`.

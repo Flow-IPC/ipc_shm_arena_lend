@@ -27,6 +27,7 @@
 #include "ipc/shm/arena_lend/detail/owner_spc_impl.hpp"
 #include "ipc/shm/arena_lend/detail/shm_pool_offset_ptr_data.hpp"
 #include "ipc/shm/arena_lend/jemalloc/ipc_arena.hpp"
+#include "ipc/shm/arena_lend/jemalloc/test/ipc_arena_privileged.hpp"
 #include "ipc/shm/arena_lend/jemalloc/test/test_jemalloc_pages.hpp"
 #include "ipc/shm/arena_lend/shm_pool.hpp"
 #include "ipc/shm/arena_lend/test/test_borrower.hpp"
@@ -68,17 +69,17 @@ namespace ipc::shm::arena_lend::jemalloc::test
 namespace
 {
 /**
- * Overrides Ipc_arena to gain access to protected members for testing.
+ * Subclasses Ipc_arena (via Ipc_arena_privileged) to gain access to non-public members for testing.
  */
 class Test_ipc_arena :
-  public Ipc_arena
+  public Ipc_arena_privileged
 {
 public:
   // Make public
   using Ipc_arena::allocate;
   using Ipc_arena::deallocate;
-  using Ipc_arena::get_jemalloc_memory_manager;
-  using Ipc_arena::start;
+  using Ipc_arena_privileged::get_jemalloc_memory_manager;
+  using Ipc_arena_privileged::start;
 
   /**
    * Creates an instance of this class along with its arenas. We require this, because the
@@ -295,10 +296,10 @@ private:
    */
   Test_ipc_arena(flow::log::Logger* logger,
                            const shared_ptr<Memory_manager>& memory_manager) :
-    Ipc_arena(logger,
-              memory_manager,
-              create_test_pool_name_base(),
-              util::shared_resource_permissions(util::Permissions_level::S_GROUP_ACCESS))
+    Ipc_arena_privileged(logger,
+                         memory_manager,
+                         create_test_pool_name_base(),
+                         util::shared_resource_permissions(util::Permissions_level::S_GROUP_ACCESS))
   {
   }
 }; // class Test_ipc_arena

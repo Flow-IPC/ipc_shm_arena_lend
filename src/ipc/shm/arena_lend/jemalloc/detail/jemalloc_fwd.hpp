@@ -35,6 +35,10 @@
 namespace ipc::shm::arena_lend::jemalloc::detail
 {
 
+// Types.
+
+struct Ipc_arena_dtl;
+
 // Free functions.
 
 /**
@@ -263,3 +267,23 @@ void cumulative_alloc_dealloc_sz(arena_id_t arena_id, uint64_t* alloc_sz, uint64
                                  flow::util::stat::Histogram_counter* alloc_count_by_size);
 
 } // namespace ipc::shm::arena_lend::jemalloc::detail::stat
+
+/**
+ * SHM-jemalloc test-code-only items.  Production code contains only the forward declaration(s) it needs in order
+ * to grant (`friend`) test code access to non-public items; everything else in this namespace is in test code.
+ *
+ * @note We overwhelmingly avoid mention of `test::` things in production code, as a general preference/convention
+ *       (so as to separate concerns more cleanly).  This is a rare exception to that, but it's only a few lines
+ *       here and inside `Ipc_arena`; seemed a small price to pay to avoid a busy-worky refactor of certain
+ *       existing tests.  We don't have to be dogmatic/purist about this... within reason.  Reiterating:
+ *       the actual, e.g., `test::Ipc_arena_privileged` is under `test/` and thus isn't itself production code;
+ *       we only forward-declare it here.
+ */
+namespace ipc::shm::arena_lend::jemalloc::test
+{
+
+// Types.
+
+class Ipc_arena_privileged;
+
+} // namespace ipc::shm::arena_lend::jemalloc::test

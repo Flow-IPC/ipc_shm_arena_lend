@@ -29,6 +29,7 @@
 #include "ipc/session/standalone/shm/arena_lend/jemalloc/test/test_session_metadata.capnp.h"
 #include "ipc/shm/arena_lend/detail/owner_spc_impl.hpp"
 #include "ipc/shm/arena_lend/jemalloc/ipc_arena.hpp"
+#include "ipc/shm/arena_lend/jemalloc/test/ipc_arena_privileged.hpp"
 #include "ipc/session/session_server.hpp"
 #include <flow/test/test_file_util.hpp>
 #include <boost/filesystem.hpp>
@@ -251,12 +252,12 @@ private:
   }; // enum class Channel_state
 
   /**
-   * Overrides Ipc_arena to make public some interfaces for testing purposes.
+   * Subclasses Ipc_arena (via Ipc_arena_privileged) to make public some interfaces for testing purposes.
    *
    * @see Ipc_arena
    */
   class Test_ipc_arena :
-    public ipc::shm::arena_lend::jemalloc::Ipc_arena
+    public ipc::shm::arena_lend::jemalloc::test::Ipc_arena_privileged
   {
   public:
     /**
@@ -275,8 +276,8 @@ private:
       Shared_name&& pool_name_base);
 
     // Make public
-    using Ipc_arena::create_shm_pool;
-    using Ipc_arena::remove_shm_pool;
+    using Ipc_arena_privileged::create_shm_pool;
+    using Ipc_arena_privileged::remove_shm_pool;
 
   private:
     /**

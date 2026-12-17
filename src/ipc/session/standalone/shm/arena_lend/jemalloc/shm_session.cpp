@@ -26,6 +26,7 @@
 #include "ipc/session/standalone/shm/arena_lend/jemalloc/shm_session.hpp"
 #include "ipc/session/standalone/shm/arena_lend/detail/borrower_shm_pool_collection_repository.hpp"
 #include "ipc/session/session_cfg.hpp"
+#include "ipc/shm/arena_lend/jemalloc/detail/ipc_arena_dtl.hpp"
 #include "ipc/shm/arena_lend/jemalloc/ipc_arena.hpp"
 #include "ipc/shm/arena_lend/jemalloc/stat_info_dump.hpp"
 #include "ipc/shm/arena_lend/detail/owner_spc_impl.hpp"
@@ -147,6 +148,7 @@ Shm_session::Shm_session(flow::log::Logger* logger, Shm_channel&& shm_channel,
 
 Shm_session::~Shm_session()
 {
+  using ipc::shm::arena_lend::jemalloc::detail::Ipc_arena_dtl;
   using detail::Borrower_shm_pool_collection_repository;
 
   // Log ~final info/stats (safe anytime).
@@ -177,7 +179,7 @@ Shm_session::~Shm_session()
   {
     auto& cur_arena = cur_map_pair.first;
     auto& cur_listener_ptr = cur_map_pair.second;
-    cur_arena->remove_shm_pool_listener(cur_listener_ptr.get());
+    Ipc_arena_dtl{*cur_arena}.remove_shm_pool_listener(cur_listener_ptr.get());
   }
 
   /* For this thread W (m_serial_task_loop) we started at session start:
@@ -309,6 +311,7 @@ void Shm_session::set_disconnected(const Error_code& err_code)
 
 bool Shm_session::lend_arena(const std::shared_ptr<Arena>& arena)
 {
+  using ipc::shm::arena_lend::jemalloc::detail::Ipc_arena_dtl;
   using ipc::shm::arena_lend::detail::Owner_spc_impl;
   using flow::util::key_exists;
 
@@ -356,7 +359,7 @@ bool Shm_session::lend_arena(const std::shared_ptr<Arena>& arena)
 #ifndef NDEBUG
   const bool ok =
 #endif
-  arena->add_shm_pool_listener(result_pair.first->second.get());
+  Ipc_arena_dtl{*arena}.add_shm_pool_listener(result_pair.first->second.get());
   assert(ok && "We just created a fresh listener; add must succeed.");
   /* @todo The call just-above synchronously lends the arena's initial pools (notify_initial_shm_pools() =>
    * lend_shm_pools()); if that fails we still return true (and log success) below.  We could propagate the failure

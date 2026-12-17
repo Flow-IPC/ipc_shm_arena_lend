@@ -59,8 +59,8 @@ namespace ipc::shm::arena_lend
  *
  * No `allocate()` or `deallocate()` methods are provided, as that would be nonsensical.
  *
- * @tparam Repository_type
- *         See `Repository_type` parameter to Shm_pool_offset_ptr.
+ * @tparam Repository
+ *         See `Repository_t` parameter to Shm_pool_offset_ptr.
  *         Generally in production use: `detail::Borrower_shm_pool_collection_repository<Shm_arena>`,
  *         where `Shm_arena` is, e.g., jemalloc::Ipc_arena.
  *         The `detail::Borrower_shm_pool_collection_repository` template is not hard-coded
@@ -68,7 +68,7 @@ namespace ipc::shm::arena_lend
  *         If we were to remove that configurability, hard-coding `detail::Borrower_shm_pool_collection_repository`
  *         internally, then the `Shm_arena` part would become the configurable thing (a template parameter).
  */
-template<typename Repository_type>
+template<typename Repository>
 class Borrower_allocator_arena
 {
 public:
@@ -101,7 +101,7 @@ public:
    *         Pointee type.
    */
   template<typename T>
-  using Pointer = Shm_pool_offset_ptr<T, Repository_type, int, false>;
+  using Pointer = Shm_pool_offset_ptr<T, Repository, int, false>;
 }; // class Borrower_allocator_arena
 
 } // namespace ipc::shm::arena_lend
