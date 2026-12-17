@@ -1359,6 +1359,33 @@ TEST(Ipc_arena_stats_test, memory_manager_stats_concurrent_refreshes)
 
   FLOW_LOG_SET_CONTEXT(g_logger_console, Log_component::S_TEST);
 
+  {
+    /* Not applicable if jemalloc itself is built with its internal assertions enabled (`--enable-debug`).  When
+     * refreshing its stats snapshot, jemalloc reads a large size class's alloc-count and then its dealloc-count,
+     * without synchronizing the pair; then it asserts that the former is at least the latter.  A refreshing thread
+     * that is preempted between the 2 reads, while the churn below allocates and deallocates in that size class,
+     * observes the opposite; jemalloc then aborts the process.  The counters themselves are fine; the assertion is
+     * merely too strict for a concurrent reader.  This test's load makes that rare event realistic.
+     *
+     * Note 1: The assert is not an assert() but a jemalloc-native one that does abort on failure (so this test
+     * explodes), but it is unrelated to NDEBUG's presence.  So it's really about jemalloc's `--enable-debug` alone.
+     * Therefore we don't consider this, in and of itself, an issue for production builds which are -- for end
+     * users -- unlikely to be jemalloc-configured with `--enable-debug`.  (Even if we did consider it a true
+     * danger for end users, it's really not about Flow-IPC but about jemalloc.)  No need to have even a sporadic
+     * crash chance in the test though.  Hence the conditional skip.
+     *
+     * Note 2: The reason we worried about it in the first place is that, after many successful CI-pipeline runs
+     * (that include this test), the abort randomly happened in a single run (a debug-build cell of the matrix).
+     * It's quite sporadic, but no need to leave it possible anyway. */
+    bool jemalloc_debug = false;
+    detail::stat::mallctl_read("config.debug", &jemalloc_debug);
+    if (jemalloc_debug)
+    {
+      GTEST_SKIP() << "jemalloc is built with internal assertions enabled; one of them can (rarely) fail under "
+                      "this test's load, though nothing is wrong.";
+    }
+  }
+
   auto raw_pair = make_session_channel_pair<MqType::NONE, false, ShmType::JEMALLOC>(g_logger, 0);
   auto& sessions = *raw_pair.m_sessions;
   Arena* const arena = sessions.m_cli_session.session_shm();
