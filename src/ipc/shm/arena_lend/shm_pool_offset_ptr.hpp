@@ -106,23 +106,23 @@ namespace ipc::shm::arena_lend
  *
  * However, the algorithmically-interesting core of a `*this` is a detail::Shm_pool_offset_ptr_data.  A `*this`
  * stores, exclusively, one of those (#m_data); and -- code-wise -- eventually forwards ~anything interesting to
- * that guy.  Thus Shm_pool_offset_ptr_data is free to have a minimalistic API (without naming conventions
+ * that guy.  Thus `Shm_pool_offset_ptr_data` is free to have a minimalistic API (without naming conventions
  * forced on it by the fancy-pointer concept), while a `*this` handles various remaining boiler-plate on top
- * of #m_data.  E.g.: there is Shm_pool_offset_ptr_data::increment() which takes a signed integer value in bytes;
- * then Shm_pool_offset_ptr operators `+=`, `+`, `-=`, ... are built on it (directly or indirectly) while
+ * of #m_data.  E.g.: there is detail::Shm_pool_offset_ptr_data::increment() which takes a signed integer value in
+ * bytes; then Shm_pool_offset_ptr operators `+=`, `+`, `-=`, ... are built on it (directly or indirectly) while
  * multiplying `T`-count arg (or 1) by `sizeof(T)` and inverting sign where appropriate.
  *
  * As of this writing #Repository is in fact either detail::Owner_shm_pool_repository
- * (owner-side) or detail::Borrower_shm_pool_collection_repository (borrower-side)
+ * (owner-side) or ipc::session::shm::arena_lend::detail::Borrower_shm_pool_collection_repository (borrower-side)
  * (both parameterized on `Arena`; so jemalloc::Ipc_arena in the case of SHM-jemalloc).  Formally, though,
  * the requirements on #Repository (really, `Repository::to_address()` and `Repository::from_address()`) are
- * dictated by Shm_pool_offset_ptr_data; see its doc header if interested.
+ * dictated by `Shm_pool_offset_ptr_data` (#Data); see its doc header if interested.
  *
  * The last sentence also applies to #S_CAN_STORE_RAW_PTR.
  *
  * @todo Perhaps arena_lend::Shm_pool_offset_ptr tparam set should feature an actual owner-versus-borrower flag
  * plus an `Arena` type, further configuring the detail::Shm_pool_offset_ptr_data instance by deducing
- * the appropriate Shm_pool_offset_ptr_data::Repository tparam, rather than itself featuring (as it does now)
+ * the appropriate detail::Shm_pool_offset_ptr_data::Repository tparam, rather than itself featuring (as it does now)
  * a `Repository_t` tparam.  There would then be no hand-wringing in the doc header containing this to-do, w/r/t
  * what's public-facing and what's not.  It does not look like the direct parameterization by `Repository_t` of
  * the public-facing fancy-pointer type is useful, nor is some future usefulness apparent.  If it were to become
@@ -134,7 +134,7 @@ namespace ipc::shm::arena_lend
  * @endinternal
  *
  * @tparam T
- *         The underlying type of the object being held.
+ *         The pointee's type (analogous to the `T` in `T*`).
  * @tparam Repository_t
  *         See above section about `Repository`.
  * @tparam Difference_type
@@ -330,8 +330,8 @@ public:
    * between `Src_pointed_type` and `Pointed_type`.  `static_cast<>` itself takes care of it, but it needs a
    * pointer (or reference), while we have a fancy-pointer.  `.get()` gets it but involves a fwd-lookup in the
    * mainstream case; plus the rev-lookup to get a fancy-pointer again after the cast.  We can however use
-   * Shm_pool_offset_ptr_data::increment(), the trick being to figure out, ourselves, what the offset arg to that
-   * should be.  (Additionally, there is the case where one of the `Pointed_type`s is `void`.)
+   * detail::Shm_pool_offset_ptr_data::increment(), the trick being to figure out, ourselves, what the offset arg to
+   * that should be.  (Additionally, there is the case where one of the `Pointed_type`s is `void`.)
    *
    * @endinternal
    *
@@ -787,7 +787,7 @@ private:
 
   // Types.
 
-  /// Short-hand for the concrete Shm_pool_offset_ptr_data type we use.  Note it is independent of #Pointed_type.
+  /// Short-hand for the concrete detail::Shm_pool_offset_ptr_data type we use.  It is independent of #Pointed_type.
   using Data = detail::Shm_pool_offset_ptr_data<Repository, S_CAN_STORE_RAW_PTR>;
 
   // Data.
