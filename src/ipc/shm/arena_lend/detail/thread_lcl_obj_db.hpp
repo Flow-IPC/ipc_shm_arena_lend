@@ -188,7 +188,7 @@ namespace ipc::shm::arena_lend::detail
  * sets it to 1; lending_obj() increments it; disposing_obj() decrements it and potentially (if that makes
  * use-count reach zero) returns it for use by another future use-count.
  *
- * The other main thing stored = each live object's info including its address, disposing functor (invoked once
+ * The other main thing stored = each live object's info including its address, disposing function (invoked once
  * a live object's use-count reaches zero), and #use_ct_idx_t (identifies a use-count slot within the relevant
  * arena's Lend_tracker_pool).  The key thing there is that Lend_tracker_pool is only aware of use-counts, not
  * anything about what object each use-count pertains to; all of that is higher-level and hence up to us.
@@ -215,6 +215,21 @@ public:
 
   /// Short-hand for template parameter type.  See our class doc header for requirements.
   using Shm_arena = Shm_arena_t;
+
+  /**
+   * Raw function pointer type suitable for the `del_func` arg to constructing_obj().  The return type
+   * is `void`; the arguments in order are `void*` (the address returned by `Shm_arena::construct()` originally)
+   * and `Shm_arena*` (pointer to #Shm_arena on which `Shm_arena::construct()` was called).
+   *
+   * ### Rationale for mandating a function pointer ###
+   * constructing_obj() could, instead, be parameterized on a functor type and internally store it as
+   * a `Function<void (void*, Shm_arena*)>`.  That would be prettier, superficially.  The reason we don't
+   * is simply to maximize performance; we are ourselves an internal module, and our actual caller
+   * `Shm_arena::construct<T>()` needs no further information beyond these two args and the type `T`.
+   * So a `Function` would essentially just store a func-ptr anyway, plus some metadata indicating that fact,
+   * plus unused space; and calling it during GC would involve a few cycles of overhead.
+   */
+  using Deleter_func = void (*)(void*, Shm_arena*);
 
   // Constructors/destructor.
 
@@ -296,9 +311,6 @@ public:
    * they need to travel to any borrowing process via IPC (that process's Thread_lcl_obj_db_client::disposing_obj()
    * would take them).
    *
-   * @tparam Deleter_func_obj
-   *         Functor type compatible with `void (void* addr, Shm_arena*)`: called to destroy/deallocate
-   *         the object when its use-count reaches zero.
    * @param lend_tracker_pool_id
    *        Out-arg: to be passed-to future lending_obj(), disposing_obj() and Thread_lcl_obj_db_client counterparts.
    * @param use_ct_idx
@@ -316,13 +328,12 @@ public:
    * @param addr
    *        Process-local address of the constructed object.
    * @param del_func
-   *        Deleter functor: invoked with `(addr, shm_arena)` to destroy/deallocate the object when
+   *        Deleter function: invoked with `(addr, shm_arena)` to destroy/deallocate the object when
    *        garbage-collected.
    */
-  template<typename Deleter_func_obj>
   void constructing_obj(pool_id_t* lend_tracker_pool_id, use_ct_idx_t* use_ct_idx,
                         Shm_arena* shm_arena, arena_lend::stat::Obj_db_aux_pool_stats* obj_db_aux_pool_stats,
-                        void* addr, Deleter_func_obj&& del_func);
+                        void* addr, Deleter_func del_func);
 
   /**
    * Records that a constructed object is being lent (IPC-transmitted) to another process.  The object's
@@ -450,27 +461,6 @@ private:
   using Own = boost::movelib::unique_ptr<T>;
 
   /**
-   * Concrete type for how we store `Deleter_func_obj` functors supplied in constructing_obj().
-   *
-   * ### Rationale for using `Function` ###
-   * To specify via constructing_obj() what to invoke, potentially much later, when all processes have dropped
-   * their handles to the `void*`-arg pointee object, we use `Function` a/k/a (as of this writing) `std::function`.
-   *
-   * Style-wise this is great; direct and simple.  Perf is of high import here, however, so something
-   * uglier-but-faster could be conceivably worthwhile.  At least we could use a simple polymorphic-callable
-   * with a `virtual run()`.  Does that rise to the level of a formal to-do?  Maybe, maybe not.  The case for "not":
-   * As of this writing the actual lambda passed to constructing_obj() has no captures; due to a typical SBO
-   * impl of `std::function` this would incur no additional heap use, the `Deleter_func` essentially just storing
-   * a function pointer.  That's quite similar to a polymorphic-callable in the first place.  Maybe it's somewhat
-   * bigger and with a little internal `std::function` book-keeping overhead.
-   *
-   * @todo If and only if perf results show a hot-spot to do with storage or execution of
-   * Thread_lcl_obj_db_admin::Deleter_func functor, consider using an even lighter-weight definition
-   * of `Deleter_func` than the existing choice `Function<>`.  See idea(s) above this to-do.
-   */
-  using Deleter_func = Function<void (void*, Shm_arena*)>;
-
-  /**
    * Per-arena (per-collection-ID) tracking state owned by this per-thread admin.  One of these exists
    * for each arena from which at least one object has been `construct<>()`ed in this thread (or, if this
    * is a degraded-admin thread, that thread's spawning -- now dead -- thread).
@@ -479,14 +469,14 @@ private:
   {
     // Data.
 
-    /// A single constructed object's tracking data: its address and the functor to destroy/dealloc it.
+    /// A single constructed object's tracking data: its address and the function to destroy/dealloc it.
     struct Object
     {
       // Data.
 
       /// Process-local address of the constructed object (as returned by `construct<T>()`).
       void* m_addr;
-      /// Functor invoked as `m_del_func(m_addr, Collection_db::m_shm_arena)` to destroy the object.
+      /// Func-ptr invoked as `m_del_func(m_addr, Collection_db::m_shm_arena)` to destroy the object.
       Deleter_func m_del_func;
     };
 
@@ -1706,13 +1696,12 @@ bool Thread_lcl_obj_db_admin<Shm_arena_t>::skip_fast_path_verbose_logging() cons
 }
 
 template<typename Shm_arena_t>
-template<typename Deleter_func_obj>
 void Thread_lcl_obj_db_admin<Shm_arena_t>::constructing_obj(pool_id_t* lend_tracker_pool_id_ptr,
                                                             use_ct_idx_t* use_ct_idx,
                                                             Shm_arena* shm_arena,
                                                             arena_lend::stat::Obj_db_aux_pool_stats*
                                                               obj_db_aux_pool_stats,
-                                                            void* addr, Deleter_func_obj&& del_func)
+                                                            void* addr, Deleter_func del_func)
 {
   using flow::util::Lock_guard;
   using flow::util::stat::fetch_add;
@@ -1726,7 +1715,7 @@ void Thread_lcl_obj_db_admin<Shm_arena_t>::constructing_obj(pool_id_t* lend_trac
    *   - Grab X = m_collection_dbs[collection_id], the Collection_db for the owner-side arena with ID collection_id.
    *   - Register a new use-count slot in X->m_lend_tracker_pool (in-SHM aux pool storing use-counts per-object).
    *   - Create an Object struct-instance, saving some basic info about the new object for later reference,
-   *     such as for wehn the object is to be destroyed; and add it to LRU-ordered x->m_objs.
+   *     such as for when the object is to be destroyed; and add it to LRU-ordered x->m_objs.
    *
    * The first step, in the fast-path, is read-only.  However, the first time constructing_obj() is called on
    * arena collection_id (that is the first time this thread does (that arena)->construct() in this thread),
@@ -1784,7 +1773,7 @@ void Thread_lcl_obj_db_admin<Shm_arena_t>::constructing_obj(pool_id_t* lend_trac
   assert((!obj.m_del_func) && "Double-used use_ct_idx somehow?  Tracking bug?  Investigate!");
 
   obj.m_addr = addr;
-  obj.m_del_func = std::move(del_func);
+  obj.m_del_func = del_func;
 
   if (!skip_fast_path_verbose_logging())
   {
@@ -2493,7 +2482,7 @@ void Thread_lcl_obj_db_admin<Shm_arena_t>::forget_shm_arena(collection_id_t coll
     /* Stats: Though we are indeed destroying objects here, no-op stats-wise.  We're about to erase and destroy
      * the Collection_db containing the m_stats_shard, so it'll go into the aether anyway.  This does make sense
      * from the end user's point of view too: if the arena is being forgotten, the actual Shm_arena is just about
-     * dead... so they'd have to way of querying for its per-arena stats. */
+     * dead... so they'd have no way of querying for its per-arena stats. */
   } // for ([use_ct_idx, obj] : collection_db->m_objs)
 
   /* Do the mutex-y song-and-dance for what is, effectively, `m_collection_dbs.erase(it_collection_id_and_db);`,

@@ -28,6 +28,7 @@
 #include "ipc/shm/arena_lend/owner_shm_pool_collection.hpp"
 #include "ipc/shm/arena_lend/jemalloc/memory_manager.hpp"
 #include "ipc/shm/arena_lend/jemalloc/stat_info_dump.hpp"
+#include "ipc/shm/arena_lend/jemalloc/detail/jemalloc_fwd.hpp"
 #include "ipc/shm/arena_lend/jemalloc/jemalloc_fwd.hpp"
 #include "ipc/shm/arena_lend/shm_pool_offset_ptr.hpp"
 #include "ipc/shm/arena_lend/arena_lend_stats.hpp"
@@ -110,16 +111,6 @@ namespace ipc::shm::arena_lend::jemalloc
  *     lent via 1+ `Shm_session`s.  Therefore it outlives (...see prev bullet...); and it outlives all
  *     `shared_ptr` group(s) returned by `this->construct()`.
  *
- * @todo ipc::shm::arena_lend::jemalloc::Ipc_arena has public methods for end users but also an API, including
- * (e.g.) add_shm_pool_listener(), used by Flow-IPC internals to make things work properly; these should
- * be made non-`public` (accessible by said internals via a facade/attorney/etc. pattern of choice).  A careful
- * effort is required to clean up the API and then classify what's left as either public-facing or otherwise.
- * Suggest also converting currently-used `protected`-for-unit-tests pattern to the facade/attorney/etc.
- * pattern of choice (if necessary a separate facade/whatever could be used for internal-code consumers versus
- * test-code consumers).  E.g., start() is such a test-accessed `protected`-only-for-that-reason
- * item. / Lastly: the public super-class Owner_shm_pool_collection, and its super-class(es), likely expose
- * some public things that too should be gated-off from end-users.
- *
  * ### Cleanup (of in-SHM resources) ###
  * As explained above, a borrowing/lending scheme + GC semantics ensure proper cleanup of `Ipc_arena`-constructed
  * objects.  What about the SHM-pools (a/k/a SHM objects, SHM segments, in-SHM extents) that are obtained from the
@@ -170,6 +161,13 @@ namespace ipc::shm::arena_lend::jemalloc
  * (that has worked with `*this` arena's objects) from its extant-TL-states list -- and ends basically when
  * the `_admin` and/or `_client`'s destructor has finished.  This is a brief period called The Gap in some internal
  * documentation in thread_lcl_obj_db.hpp-land.
+ *
+ * @todo ipc::shm::arena_lend::jemalloc::Ipc_arena: The public super-class Owner_shm_pool_collection and its
+ * super-class(es) likely expose some non-private things that should be gated-off from end-users.  (As to how
+ * to do this gating: Consider a refactor of the inheritance -- e.g., does Owner_shm_pool_collection even
+ * need to be outside `detail::` and `public`ly inherited by `Ipc_arena`? -- first.  To help with this:
+ * the attorney/facade setup, such as what detail::Ipc_arena_dtl provides, is *available* as a technique;
+ * can use *if* appropriate.)
  */
 class Ipc_arena :
   public Owner_shm_pool_collection,
@@ -758,33 +756,36 @@ public:
    */
   arena_id_t get_jemalloc_arena_id() const;
 
-  /**
-   * (Internal-use) Adds a listener to get updates on shared memory pools.  The pointer must remain valid until
-   * after it is removed.  The ipc::shm::arena_lend::Owner_shm_pool_listener::notify_initial_shm_pools() method
-   * will be called synchronously within this call.
-   *
-   * @param listener
-   *        The listener to add.
-   * @return Whether the listener was registered successfully, which means it wasn't registered previously.
-   */
-  bool add_shm_pool_listener(Owner_shm_pool_listener* listener);
-
-  /**
-   * (Internal-use) Removes a listener from getting further updates on shared memory pools.
-   *
-   * @param listener
-   *        The listener to remove.
-   * @return Whether the listener was deregistered successfully, which means it was registered previously.
-   */
-  bool remove_shm_pool_listener(Owner_shm_pool_listener* listener);
-
-  /* Would be private, but as of this writing some items are used by white-boxy unit-tests.
-   * There's a to-do in class doc header to perhaps change this to a facade/attorney/etc. pattern instead. */
-#ifdef IPC_DOXYGEN_ONLY // Compiler ignores; Doxygen sees: document the below as the private it conceptually is.
 private:
-#else // Compiler sees; Doxygen ignores.
-protected:
-#endif
+  // Friends.
+
+  /// Friend facade providing privileged access for internal Flow-IPC components generic with respect to arena type.
+  template<typename Base_t>
+  friend struct arena_lend::detail::Owner_spc_impl;
+
+  /// Friend facade providing privileged access for internal Flow-IPC components specific to `*this` type.
+  friend struct detail::Ipc_arena_dtl;
+
+  /**
+   * Test-code-only: grants white-box unit tests access to `private` API; never used by production code.
+   * See, in doc header for namespace arena_lendjemalloc::test, the philosophical note about this decision to
+   * (briefly) mention a `test::` item in this production-code area.
+   */
+  friend class test::Ipc_arena_privileged;
+
+  // Types.
+
+  /// Short-hand for pool ID type.
+  using pool_id_t = Shm_pool::pool_id_t;
+  /// Short-hand for the jemalloc extent-hooks structure with a pointer back to a `this`.
+  using Extent_hooks = Memory_manager::Extent_hooks_wrapper<Ipc_arena>;
+  /// Short-hand for a stats type.
+  using Uniq_arena_id = arena_lend::stat::Uniq_arena_id;
+  /// Single-reader, single-writer mutex.
+  using Mutex = flow::util::Mutex_non_recursive;
+  /// Exclusive lock for the mutex.
+  using Lock = flow::util::Lock_guard<Mutex>;
+
   // Constructors.
 
   /**
@@ -1027,28 +1028,29 @@ protected:
                           const void* address_b, size_t size_b,
                           bool committed, arena_id_t arena_id);
 
+  /**
+   * Adds a listener to get updates on shared memory pools.  The pointer must remain valid until
+   * after it is removed.  The ipc::shm::arena_lend::Owner_shm_pool_listener::notify_initial_shm_pools() method
+   * will be called synchronously within this call.
+   *
+   * This is for use by internal Flow-IPC components (not `*this` itself) via detail::Ipc_arena_dtl.
+   *
+   * @param listener
+   *        The listener to add.
+   * @return Whether the listener was registered successfully, which means it wasn't registered previously.
+   */
+  bool add_shm_pool_listener(Owner_shm_pool_listener* listener);
 
-private:
-  // Friends.
-
-  /// Friend facade providing privileged access for internal Flow-IPC components.
-  template<typename Base_t>
-  friend struct arena_lend::detail::Owner_spc_impl;
-
-  // Types.
-
-  /// Short-hand for pool ID type.
-  using pool_id_t = Shm_pool::pool_id_t;
-  /// Short-hand for the jemalloc extent-hooks structure with a pointer back to a `this`.
-  using Extent_hooks = Memory_manager::Extent_hooks_wrapper<Ipc_arena>;
-  /// Short-hand for a stats type.
-  using Uniq_arena_id = arena_lend::stat::Uniq_arena_id;
-  /// Single-reader, single-writer mutex.
-  using Mutex = flow::util::Mutex_non_recursive;
-  /// Exclusive lock for the mutex.
-  using Lock = flow::util::Lock_guard<Mutex>;
-
-  // Methods.
+  /**
+   * Removes a listener from getting further updates on shared memory pools.
+   *
+   * This is for use by internal Flow-IPC components (not `*this` itself) via detail::Ipc_arena_dtl.
+   *
+   * @param listener
+   *        The listener to remove.
+   * @return Whether the listener was deregistered successfully, which means it was registered previously.
+   */
+  bool remove_shm_pool_listener(Owner_shm_pool_listener* listener);
 
   /**
    * Ensures the calling thread has a jemalloc tcache for `*this` arena, creating it if needed -- making
@@ -1602,7 +1604,7 @@ Ipc_arena::Handle<T> Ipc_arena::construct(Ctor_args&&... ctor_args)
       {
         Thread_lcl_obj_db_admin<Ipc_arena>::this_thread_obj_db()
           ->constructing_obj(&lend_tracker_pool_id, &use_ct_idx, this, &m_pool_stats.m_obj_db_aux_pool, addr,
-                             gc_func);
+                             gc_func); // Capture-free lambda => function pointer with matching signature.
       }
       catch (const Bipc_bad_alloc&) // First!  Grab it if it's a Bipc_bad_alloc; throw as Std_bad_alloc.
       {

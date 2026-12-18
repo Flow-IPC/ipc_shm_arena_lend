@@ -253,7 +253,7 @@ public:
   static void* to_address(pool_id_t pool_id, pool_offset_t pool_offset);
 
   /**
-   * Identical to to_address() except returns null on invalid (no-longer borrowed or never-borrowed) pool ID.
+   * Identical to to_address() except returns null on invalid (no-longer-borrowed or never-borrowed) pool ID.
    *
    * ### Rationale ###
    * The precipitating use-case is `Shm_session::borrow_object()` that makes a best-effort safety check on

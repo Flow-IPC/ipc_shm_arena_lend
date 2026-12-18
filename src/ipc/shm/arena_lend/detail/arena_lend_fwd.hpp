@@ -48,7 +48,7 @@ class Use_count_registry;
 class Lend_tracker_pool;
 class Shm_pool_offset_ptr_data_base;
 
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 class Shm_pool_offset_ptr_data;
 
 template<typename Shm_arena_t>
@@ -188,9 +188,9 @@ Obj_handle<T> construct_with_borrower_obj_disposer(T* addr,
  *        Object to serialize.
  * @return `os`.
  */
-template<typename Repository_type, bool CAN_STORE_RAW_PTR>
+template<typename Repository_t, bool CAN_STORE_RAW_PTR>
 std::ostream& operator<<(std::ostream& os,
-                         Shm_pool_offset_ptr_data<Repository_type, CAN_STORE_RAW_PTR> val);
+                         Shm_pool_offset_ptr_data<Repository_t, CAN_STORE_RAW_PTR> val);
 
 /**
  * Prints string representation of the given `Lend_tracker_pool` to the given `ostream`.

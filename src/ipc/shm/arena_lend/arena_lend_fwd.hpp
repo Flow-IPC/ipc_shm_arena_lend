@@ -51,9 +51,9 @@
  * choice for `Difference_type` (as this important fancy-pointer type is in-practice used by SHM-jemalloc et al).
  *
  * It raises some questions: namely: (1) Why is `Difference_type` configurable at all?  (2) Why `int` specifically?
- * For (1) I (ygoldfel) suspect original author (echan) borrowed this configurability from
- * boost::interprocess::offset_ptr.  We do not really need it though.  For (2) we are not sure.  (It might be something
- * from an older-than-current-min Boost version's -- 1.87 as of this writing -- `bipc::offset_ptr`.)
+ * For (1) I (ygoldfel) suspect that the original author (echan) borrowed this configurability from
+ * `boost::interprocess::offset_ptr`.  We do not really need it though.  For (2) we are not sure.  (It might be
+ * something from an older-than-current-min Boost version's -- 1.87 as of this writing -- `bipc::offset_ptr`.)
  *
  * That all may be moot at this point:
  *
@@ -62,6 +62,7 @@
  * Shm_pool_offset_ptr), on what it can be in practice.  Moreover nothing, that we know of, needs this
  * configurability.  (`offset_ptr` has a wider range of use-cases, and no such rigid restrictions, so in its case
  * this configurability makes sense; and/or at least it does not cause questions and worries in the same way.)
+ * So probably just internally hard-code its uses to Shm_pool_offset_ptr_data_base::pool_offset_t.
  */
 namespace ipc::shm::arena_lend
 {
@@ -70,10 +71,10 @@ namespace ipc::shm::arena_lend
 
 // Find doc headers near the bodies of these compound types.
 
-template<typename Repository_type>
+template<typename Repository>
 class Borrower_allocator_arena;
 
-template<typename Pointed_type, typename Repository_type,
+template<typename T, typename Repository_t,
          typename Difference_type = int, bool CAN_STORE_RAW_PTR = true>
 class Shm_pool_offset_ptr; // See notes about Difference_type[=int] in namespace doc header.
 
