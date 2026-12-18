@@ -122,7 +122,7 @@ public:
    * That's a subtle discussion.  (To get it out of the way: it limits pool size to 2GiB instead of 4GiB; this
    * is acceptable (assuming 4GiB is acceptable, which it is).)  However it adds entropy/reasoning complexity to
    * make it signed; so what is gained for that trouble?  Answer: Consider `decrement(1)`.  If `m_pool_offset >= 1`,
-   * then all is cool; it becomes zero; nice.  Now suppose Shm_pool_offset_ptr_data::m_pool_offset is zero
+   * then all is cool; it becomes zero; nice.  Now suppose `m_pool_offset` is zero
    * and consider `get()` which forwards to `Repository::to_address()` which will act based on what we decide here
    * type-wise (#pool_offset_t is propagated as the offset-type alias all over the code).  `to_address()`, having
    * looked up the pool base vaddr `base` (internally a `uint64_t` thing), will now do the following depending
